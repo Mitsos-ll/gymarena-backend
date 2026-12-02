@@ -214,6 +214,11 @@ class SyncRoutes {
         [userId],
       );
 
+      final plannedSessions = _db.raw.select(
+        'SELECT * FROM planned_sessions WHERE user_id=? ORDER BY planned_date',
+        [userId],
+      );
+
       final gamRows = _db.raw.select(
         'SELECT * FROM gamification_profiles WHERE user_id=? LIMIT 1',
         [userId],
@@ -284,6 +289,7 @@ class SyncRoutes {
           'notes': r['notes'],
           'createdAt': r['created_at'],
         }).toList(),
+        'plannedSessions': plannedSessions.map(_plannedSessionToJson).toList(),
         'bodyMeasurements': measurements.map((r) => {
           'id': r['id'],
           'localId': r['local_id'],
@@ -735,6 +741,101 @@ class SyncRoutes {
       return errorResponse(e.message, statusCode: e.statusCode);
     }
   }
+
+  // ── PUT /me/planning ──────────────────────────────────────────────────────
+
+  /// Plafond de séances prévues par envoi : l'app n'envoie que les jours à
+  /// venir, quelques dizaines au plus.
+  static const _maxPlannedSessions = 400;
+  static final _plannedDate = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  static final _plannedTime = RegExp(r'^([01]\d|2[0-3]):[0-5]\d$');
+
+  /// Remplace tout le planning du compte par [sessions] : l'app envoie
+  /// toujours l'ensemble de ses séances prévues à venir, ce qui couvre
+  /// ajouts, déplacements et suppressions sans les suivre un à un.
+  Future<Response> pushPlanning(Request request) async {
+    try {
+      final session = requireAuth(request, _repo);
+      final userId = session.user.id;
+      final body = await readJsonBody(request);
+      final raw = body['sessions'];
+      if (raw is! List) throw ApiException('sessions must be a list.');
+      if (raw.length > _maxPlannedSessions) throw ApiException('Too many planned sessions.');
+
+      final rows = <List<Object?>>[];
+      final now = dbNow();
+      for (final item in raw) {
+        if (item is! Map) throw ApiException('Invalid planned session.');
+        final date = item['date'];
+        final time = item['time'];
+        final name = (item['name'] as String?)?.trim() ?? '';
+        final templateName = (item['sessionTemplateName'] as String?)?.trim();
+        final programSessionName = (item['programSessionName'] as String?)?.trim();
+        if (date is! String || !_plannedDate.hasMatch(date)) {
+          throw ApiException('Invalid planned date.');
+        }
+        if (time != null && (time is! String || !_plannedTime.hasMatch(time))) {
+          throw ApiException('Invalid planned time.');
+        }
+        if (name.isEmpty) throw ApiException('Planned session name is required.');
+        final hasTemplate = templateName != null && templateName.isNotEmpty;
+        final hasProgram = programSessionName != null && programSessionName.isNotEmpty;
+        if (!hasTemplate && !hasProgram) throw ApiException('Planned session source is required.');
+        rows.add([
+          _uuid.v4(),
+          userId,
+          date,
+          time,
+          _clip(name),
+          hasTemplate ? _clip(templateName) : null,
+          hasProgram ? _clipOrNull(item['programCode']) : null,
+          hasProgram ? _clipOrNull(item['programName']) : null,
+          hasProgram ? _clip(programSessionName) : null,
+          hasProgram ? (item['programSessionOrder'] as num?)?.toInt() : null,
+          now,
+        ]);
+      }
+
+      _db.raw.execute('BEGIN TRANSACTION;');
+      try {
+        _db.raw.execute('DELETE FROM planned_sessions WHERE user_id=?', [userId]);
+        for (final row in rows) {
+          _db.raw.execute(
+            'INSERT INTO planned_sessions (id, user_id, planned_date, planned_time, name_snapshot, '
+            'session_template_name, program_code, program_name, program_session_name, '
+            'program_session_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            row,
+          );
+        }
+        _db.raw.execute('COMMIT;');
+      } catch (_) {
+        _db.raw.execute('ROLLBACK;');
+        rethrow;
+      }
+
+      return jsonResponse({'synced': rows.length, 'syncedAt': now});
+    } on ApiException catch (e) {
+      return errorResponse(e.message, statusCode: e.statusCode);
+    }
+  }
+
+  static String _clip(String value) => value.length > 200 ? value.substring(0, 200) : value;
+
+  static String? _clipOrNull(Object? value) {
+    final text = value is String ? value.trim() : null;
+    return text == null || text.isEmpty ? null : _clip(text);
+  }
+
+  static Map<String, dynamic> _plannedSessionToJson(Map<String, dynamic> r) => {
+        'date': r['planned_date'],
+        'time': r['planned_time'],
+        'name': r['name_snapshot'],
+        'sessionTemplateName': r['session_template_name'],
+        'programCode': r['program_code'],
+        'programName': r['program_name'],
+        'programSessionName': r['program_session_name'],
+        'programSessionOrder': r['program_session_order'],
+      };
 
   // ── POST /body-measurements/batch ─────────────────────────────────────────
 

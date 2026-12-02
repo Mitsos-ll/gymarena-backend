@@ -529,6 +529,29 @@ class AppDatabase {
       );
     ''');
 
+    // ── Sync — Planning des séances ─────────────────────────────────────────
+    // Séances prévues de l'app, remplacées en bloc à chaque envoi. La source
+    // est désignée par des noms (séance enregistrée, programme et séance du
+    // programme) : les ids locaux changent d'un téléphone à l'autre.
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS planned_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        planned_date TEXT NOT NULL,
+        planned_time TEXT,
+        name_snapshot TEXT NOT NULL,
+        session_template_name TEXT,
+        program_code TEXT,
+        program_name TEXT,
+        program_session_name TEXT,
+        program_session_order INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+    ''');
+    _db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_planned_sessions_user_date ON planned_sessions(user_id, planned_date);');
+
     // ── Sync — Poids & mesures ──────────────────────────────────────────────
     _db.execute('''
       CREATE TABLE IF NOT EXISTS weight_history (

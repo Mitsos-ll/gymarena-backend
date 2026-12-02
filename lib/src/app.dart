@@ -336,6 +336,7 @@ class GymTrackBackend {
     router.post('/exercises', syncRoutes.pushExercise);
     router.post('/weight-history/batch', syncRoutes.pushWeightBatch);
     router.post('/body-measurements/batch', syncRoutes.pushMeasurementBatch);
+    router.put('/me/planning', syncRoutes.pushPlanning);
     router.put('/me/gamification', syncRoutes.pushGamification);
     router.put('/me/community-profile', syncRoutes.pushCommunityProfile);
     router.post('/community/shares/workout', syncRoutes.pushWorkoutShare);

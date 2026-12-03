@@ -121,6 +121,11 @@ class SyncRoutes {
           'durationSeconds': w['duration_seconds'],
           'bodyweightKgSnapshot': w['bodyweight_kg_snapshot'],
           'notes': w['notes'],
+          // Origine par nom : l'app relie la séance restaurée à son programme
+          // ou à sa séance enregistrée, dont les ids locaux ont changé.
+          'programName': w['program_name'],
+          'programSessionName': w['program_session_name'],
+          'sessionTemplateName': w['session_template_name'],
           'exercises': exerciseMap.values.toList(),
         });
       }

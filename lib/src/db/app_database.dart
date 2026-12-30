@@ -502,6 +502,12 @@ class AppDatabase {
     _addColumnIfMissing('program_exercises', 'target_reps', 'TEXT');
     _addColumnIfMissing('program_exercises', 'notes', 'TEXT');
     _addColumnIfMissing('program_exercises', 'rest_seconds', 'INTEGER');
+    // Charge de départ, progression et décharge (app ≥ 1.0.99) : perdues
+    // jusque-là à la restauration.
+    _addColumnIfMissing('program_exercises', 'start_weight_kg', 'REAL');
+    _addColumnIfMissing('programs', 'deload_mode', 'TEXT');
+    _addColumnIfMissing('programs', 'progression_step_compound_kg', 'REAL');
+    _addColumnIfMissing('programs', 'progression_step_isolation_kg', 'REAL');
 
     // ── Sync — Modèles de séance ─────────────────────────────────────────────
     _db.execute('''

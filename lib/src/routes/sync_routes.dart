@@ -143,7 +143,7 @@ class SyncRoutes {
       for (final p in programs) {
         final programId = p['id'] as String;
         final sessions = _db.raw.select(
-          'SELECT ps.*, pe.id as pe_id, pe.exercise_id, pe.exercise_name_snapshot, pe.exercise_order, pe.target_sets, pe.target_reps, pe.target_reps_min, pe.target_reps_max, pe.target_rpe, pe.progression_step_kg, pe.notes, pe.rest_seconds '
+          'SELECT ps.*, pe.id as pe_id, pe.exercise_id, pe.exercise_name_snapshot, pe.exercise_order, pe.target_sets, pe.target_reps, pe.target_reps_min, pe.target_reps_max, pe.target_rpe, pe.progression_step_kg, pe.notes, pe.rest_seconds, pe.start_weight_kg '
           'FROM program_sessions ps LEFT JOIN program_exercises pe ON pe.program_session_id=ps.id '
           'WHERE ps.program_id=? ORDER BY ps.session_order, pe.exercise_order',
           [programId],
@@ -172,6 +172,7 @@ class SyncRoutes {
               'progressionStepKg': row['progression_step_kg'],
               'notes': row['notes'],
               'restSeconds': row['rest_seconds'],
+              'startWeightKg': row['start_weight_kg'],
             });
           }
         }
@@ -182,6 +183,11 @@ class SyncRoutes {
           'name': p['name'],
           'description': p['description'],
           'daysPerWeek': p['days_per_week'],
+          'deloadEveryNWeeks': p['deload_every_n_weeks'],
+          'deloadMode': p['deload_mode'],
+          'progressionStepKg': p['progression_step_kg'],
+          'progressionStepCompoundKg': p['progression_step_compound_kg'],
+          'progressionStepIsolationKg': p['progression_step_isolation_kg'],
           'sessions': sessionMap.values.toList(),
         });
       }
@@ -588,12 +594,13 @@ class SyncRoutes {
   String _upsertProgram(String userId, Map<String, dynamic> item, String now) {
     final id = _resolveScopedId('programs', userId, item['localId']);
     _db.raw.execute(
-      'INSERT OR REPLACE INTO programs (id, user_id, local_id, code, name, description, days_per_week, deload_every_n_weeks, progression_step_kg, created_at, updated_at) '
-      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM programs WHERE id=?), ?), ?)',
+      'INSERT OR REPLACE INTO programs (id, user_id, local_id, code, name, description, days_per_week, deload_every_n_weeks, deload_mode, progression_step_kg, progression_step_compound_kg, progression_step_isolation_kg, created_at, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT created_at FROM programs WHERE id=?), ?), ?)',
       [
         id, userId, item['localId'], item['code'],
         item['name'] ?? 'Programme', item['description'],
-        item['daysPerWeek'], item['deloadEveryNWeeks'], item['progressionStepKg'],
+        item['daysPerWeek'], item['deloadEveryNWeeks'], item['deloadMode'],
+        item['progressionStepKg'], item['progressionStepCompoundKg'], item['progressionStepIsolationKg'],
         id, now, now,
       ],
     );
@@ -610,12 +617,12 @@ class SyncRoutes {
       final exercises = (s['exercises'] as List?)?.cast<Map<String, dynamic>>() ?? [];
       for (final ex in exercises) {
         _db.raw.execute(
-          'INSERT INTO program_exercises (id, program_session_id, exercise_id, exercise_name_snapshot, exercise_order, target_sets, target_reps, target_reps_min, target_reps_max, target_rpe, progression_step_kg, notes, rest_seconds, created_at) '
-          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          'INSERT INTO program_exercises (id, program_session_id, exercise_id, exercise_name_snapshot, exercise_order, target_sets, target_reps, target_reps_min, target_reps_max, target_rpe, progression_step_kg, notes, rest_seconds, start_weight_kg, created_at) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             _uuid.v4(), psId, ex['exerciseId'], ex['exerciseNameSnapshot'], ex['exerciseOrder'] ?? 0,
             ex['targetSets'], ex['targetReps'], ex['targetRepsMin'], ex['targetRepsMax'], ex['targetRpe'],
-            ex['progressionStepKg'], ex['notes'], ex['restSeconds'], now,
+            ex['progressionStepKg'], ex['notes'], ex['restSeconds'], ex['startWeightKg'], now,
           ],
         );
       }
@@ -747,6 +754,11 @@ class SyncRoutes {
     }
   }
 
+  // ── DELETE /weight-history/<localId> ─────────────────────────────────────
+
+  Future<Response> deleteWeightEntry(Request request, String localId) =>
+      _deleteBodyEntry(request, 'weight_history', localId);
+
   // ── PUT /me/planning ──────────────────────────────────────────────────────
 
   /// Plafond de séances prévues par envoi : l'app n'envoie que les jours à
@@ -863,6 +875,28 @@ class SyncRoutes {
       }
 
       return jsonResponse({'synced': entries.length, 'syncedAt': dbNow()});
+    } on ApiException catch (e) {
+      return errorResponse(e.message, statusCode: e.statusCode);
+    }
+  }
+
+  // ── DELETE /body-measurements/<localId> ──────────────────────────────────
+
+  Future<Response> deleteMeasurement(Request request, String localId) =>
+      _deleteBodyEntry(request, 'body_measurements', localId);
+
+  /// Supprime une pesée ou une mensuration du compte connecté, désignée par
+  /// son id local. 204 même si elle n'existe pas : l'app renvoie sa demande
+  /// tant qu'elle n'a pas reçu de réponse, et supprime aussi des entrées
+  /// jamais envoyées.
+  Future<Response> _deleteBodyEntry(Request request, String table, String localId) async {
+    try {
+      final session = requireAuth(request, _repo);
+      _db.raw.execute(
+        'DELETE FROM $table WHERE user_id=? AND local_id=?',
+        [session.user.id, localId],
+      );
+      return Response(204);
     } on ApiException catch (e) {
       return errorResponse(e.message, statusCode: e.statusCode);
     }
@@ -1479,7 +1513,7 @@ class SyncRoutes {
         final workoutId = w['id'] as String;
         final exerciseRows = _db.raw.select(
           'SELECT we.id, we.exercise_order, COALESCE(we.exercise_name_snapshot, e.name, we.exercise_id) as name, '
-          'ws.set_number, ws.weight_kg, ws.reps, ws.rpe '
+          'ws.set_number, ws.weight_kg, ws.reps, ws.rpe, ws.distance_m, ws.effort_seconds '
           'FROM workout_exercises we '
           'LEFT JOIN exercises e ON e.id = we.exercise_id '
           'LEFT JOIN workout_sets ws ON ws.workout_exercise_id = we.id '
@@ -1509,6 +1543,8 @@ class SyncRoutes {
               'weightKg': weight,
               'reps': reps,
               'rpe': (e['rpe'] as num?)?.toDouble(),
+              'distanceM': (e['distance_m'] as num?)?.toDouble(),
+              'effortSeconds': e['effort_seconds'],
             });
           }
         }

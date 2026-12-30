@@ -322,6 +322,11 @@ void main() {
         'localId': 7,
         'code': 'coach_abc_ppl',
         'name': 'PPL',
+        'description': 'Cycle de 8 semaines',
+        'deloadEveryNWeeks': 4,
+        'deloadMode': 'reps',
+        'progressionStepCompoundKg': 5,
+        'progressionStepIsolationKg': 2.5,
         'sessions': [
           {
             'name': 'Push',
@@ -335,6 +340,7 @@ void main() {
                 'targetReps': '6-8',
                 'notes': 'Tempo 3-1-1',
                 'restSeconds': 150,
+                'startWeightKg': 42.5,
                 'progressionStepKg': 2.5,
               },
             ],
@@ -343,10 +349,16 @@ void main() {
       }));
       final program = ((await snapshot())['programs'] as List).single as Map<String, dynamic>;
       expect(program['code'], 'coach_abc_ppl');
+      expect(program['description'], 'Cycle de 8 semaines');
+      expect(program['deloadEveryNWeeks'], 4);
+      expect(program['deloadMode'], 'reps');
+      expect(program['progressionStepCompoundKg'], 5);
+      expect(program['progressionStepIsolationKg'], 2.5);
       final exercise = (((program['sessions'] as List).single as Map)['exercises'] as List).single as Map;
       expect(exercise['targetReps'], '6-8');
       expect(exercise['notes'], 'Tempo 3-1-1');
       expect(exercise['restSeconds'], 150);
+      expect(exercise['startWeightKg'], 42.5);
       expect(exercise['progressionStepKg'], 2.5);
     });
 

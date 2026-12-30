@@ -335,7 +335,9 @@ class GymTrackBackend {
     router.post('/exercises/batch', syncRoutes.pushExerciseBatch);
     router.post('/exercises', syncRoutes.pushExercise);
     router.post('/weight-history/batch', syncRoutes.pushWeightBatch);
+    router.delete('/weight-history/<localId>', syncRoutes.deleteWeightEntry);
     router.post('/body-measurements/batch', syncRoutes.pushMeasurementBatch);
+    router.delete('/body-measurements/<localId>', syncRoutes.deleteMeasurement);
     router.put('/me/planning', syncRoutes.pushPlanning);
     router.put('/me/gamification', syncRoutes.pushGamification);
     router.put('/me/community-profile', syncRoutes.pushCommunityProfile);

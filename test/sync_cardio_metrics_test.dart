@@ -120,4 +120,35 @@ void main() {
     expect(res.statusCode, 200);
     expectRoundTrip(await snapshotSets());
   });
+
+  test('séance vue par un ami : distance et durée, pas seulement charge et reps', () async {
+    await send('PUT', '/me/community-profile', {
+      'displayName': 'Cardio',
+      'privacyJson': {'sessionDetailVisibleTo': ['friend']},
+    });
+    await send('POST', '/workouts', {...workout(1), 'endTime': '2026-11-18T19:00:00Z'});
+    final me = jsonDecode(await (await send('GET', '/me')).readAsString()) as Map<String, dynamic>;
+    final athleteId = (me['user'] as Map)['id'] as String;
+    final athleteToken = token;
+
+    final registered = await send('POST', '/auth/register', {
+      'email': 'ami@example.com',
+      'password': 'password123',
+      'displayName': 'Ami',
+    });
+    token = (jsonDecode(await registered.readAsString()) as Map)['accessToken'] as String;
+    final friendToken = token;
+    final asked = await send('POST', '/community/relations', {'userIdB': athleteId, 'status': 'friend'});
+    final relationId = (jsonDecode(await asked.readAsString()) as Map)['id'] as String;
+    token = athleteToken;
+    await send('PATCH', '/community/relations/$relationId', {'requestStatus': 'accepted'});
+
+    token = friendToken;
+    final res = await send('GET', '/community/relations/$athleteId/session-detail');
+    expect(res.statusCode, 200);
+    final body = jsonDecode(await res.readAsString()) as Map<String, dynamic>;
+    final exercises = ((body['recentWorkouts'] as List).single as Map)['exercises'] as List;
+    final run = ((exercises.first as Map)['sets'] as List).single as Map;
+    expect((run['distanceM'], run['effortSeconds']), (5000.0, 1500));
+  });
 }
